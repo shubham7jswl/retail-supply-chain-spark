@@ -35,4 +35,4 @@ backfill:
 	$(SCM) backfill --from $(FROM) --to $(TO)
 
 lab:
-	uv run --env-file .env python labs/0$(N)_*.py
+	uv run --env-file .env python labs/0$(N)_*.py $(ARGS)
