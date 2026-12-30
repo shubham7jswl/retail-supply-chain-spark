@@ -81,6 +81,11 @@ def jdbc_options(cfg: dict) -> dict[str, str]:
 
 def _read_jdbc(spark: SparkSession, cfg: dict, dt: date | None) -> DataFrame:
     cfg = dict(cfg)
+    if cfg.get("as_of_column") and dt:
+        # Change-log table: one row per (key, change). The snapshot "as of dt" is the latest change <= dt.
+        col, key = cfg["as_of_column"], cfg["key"]
+        cfg["table"] = (f"(select distinct on ({key}) * from {cfg['table']} "
+                        f"where {col} < date '{dt}' + 1 order by {key}, {col} desc) as t")
     if cfg.get("incremental_filter") and dt:
         # Wrap as a subquery so the filter runs in Postgres and partitioned reads still work.
         cfg["table"] = f"(select * from {cfg['table']} where {cfg['incremental_filter'].format(dt=dt)}) as t"

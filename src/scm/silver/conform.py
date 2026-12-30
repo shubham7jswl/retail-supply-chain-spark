@@ -4,6 +4,7 @@ from datetime import date, timedelta
 from pyspark.sql import DataFrame, SparkSession, Window
 from pyspark.sql import functions as F
 
+from scm.io.readers import SourceMissing, path_exists
 from scm.io.writers import merge_delta, write_delta
 from scm.schemas import SCHEMAS
 from scm.silver.scd2 import scd2_merge
@@ -34,7 +35,18 @@ def build_silver_shipments(spark: SparkSession, dt: date, lake: str, lookback_da
     return out.count()
 
 
+def require_partition(spark: SparkSession, lake: str, layer: str, name: str, dt: date) -> None:
+    """Raise SourceMissing unless {lake}/{layer}/{name} has rows for dt (checked before any write)."""
+    path = f"{lake}/{layer}/{name}"
+    if not path_exists(spark, f"{path}/_delta_log") or \
+            spark.read.format("delta").load(path).filter(F.col("dt") == F.lit(dt)).limit(1).count() == 0:
+        raise SourceMissing(f"{layer} {name}", dt, path)
+
+
 def build_silver(spark: SparkSession, dt: date, lake: str, lookback_days: int) -> dict[str, int]:
+    # Without this, a date that never went through bronze would overwrite silver dims with empty tables.
+    for name in ("pos_sales", "suppliers", "products", "stores", "warehouses", "inventory_snapshots"):
+        require_partition(spark, lake, "bronze", name, dt)
     counts: dict[str, int] = {}
     where = f"dt = '{dt.isoformat()}'"
 

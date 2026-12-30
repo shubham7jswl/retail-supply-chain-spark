@@ -31,8 +31,8 @@ def jdbc_conn() -> dict:
     return load_yaml(CONF / "sources.yaml")["_jdbc"]
 
 
-def write_jdbc(df: DataFrame, table: str, mode: str = "overwrite") -> None:
-    c = jdbc_conn()
-    (df.write.format("jdbc").mode(mode).option("url", c["url"]).option("user", c["user"])
-     .option("password", c["password"]).option("driver", c["driver"]).option("dbtable", table)
+def write_jdbc(df: DataFrame, cfg: dict, mode: str = "overwrite") -> None:
+    """cfg: a jdbc source entry from sources.yaml (url, user, password, driver, table)."""
+    (df.write.format("jdbc").mode(mode).option("url", cfg["url"]).option("user", cfg["user"])
+     .option("password", cfg["password"]).option("driver", cfg["driver"]).option("dbtable", cfg["table"])
      .option("truncate", "true").option("batchsize", 10000).save())

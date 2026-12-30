@@ -33,3 +33,13 @@ def test_scd2_rerun_same_day_no_new_rows(spark, tmp_path):
     scd2_merge(spark, u, p, "supplier_id", ["lead_time_days"], date(2026, 1, 5))
     scd2_merge(spark, u, p, "supplier_id", ["lead_time_days"], date(2026, 1, 5))
     assert spark.read.format("delta").load(p).count() == 1
+
+
+def test_scd2_rerun_of_older_date_does_not_corrupt_history(spark, tmp_path):
+    # review finding: merging 01-05 again after 01-08/01-10 made valid_to < valid_from and a stale current row
+    p = str(tmp_path / "sup")
+    for d, lt in [(1, 5), (5, 5), (8, 9), (10, 9)]:
+        scd2_merge(spark, sup_df(spark, [(1, lt)]), p, "supplier_id", ["lead_time_days"], date(2026, 1, d))
+    before = _rows(spark, p)
+    scd2_merge(spark, sup_df(spark, [(1, 5)]), p, "supplier_id", ["lead_time_days"], date(2026, 1, 5))
+    assert _rows(spark, p) == before == {(1, 5, "2026-01-01", "2026-01-07", False), (1, 9, "2026-01-08", "None", True)}

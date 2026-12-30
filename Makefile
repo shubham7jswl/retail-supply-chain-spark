@@ -1,6 +1,6 @@
 PROFILE ?= tiny
 START   ?= 2026-01-01
-DAYS    ?= 14
+DAYS    ?=
 DATE    ?= 2026-01-14
 FROM    ?= 2026-01-01
 TO      ?= 2026-01-14
@@ -23,7 +23,7 @@ test-all:
 	uv run --env-file .env pytest
 
 seed:
-	$(SCM) generate --profile $(PROFILE) --start $(START) --days $(DAYS)
+	$(SCM) generate --profile $(PROFILE) --start $(START) $(if $(DAYS),--days $(DAYS))
 
 emit:
 	$(SCM) generate --profile $(PROFILE) --emit-day $(DATE)

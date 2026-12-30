@@ -26,3 +26,15 @@ def test_reorder_math(spark):
 
 def test_no_reorder_when_stock_sufficient(spark):
     assert reorder_recommendations(*reorder_fixture(spark, on_hand=100), dt=DT, z=1.65, review_days=7).count() == 0
+
+
+def test_reorder_uses_lead_time_valid_on_dt(spark):
+    demand, inventory, products, _ = reorder_fixture(spark)
+    # lead time was 4 until 01-10, then became 9: a rerun of 01-10 must still use 4
+    suppliers = spark.createDataFrame(
+        [(7, 4, date(2026, 1, 1), date(2026, 1, 10), False), (7, 9, date(2026, 1, 11), None, True)],
+        "supplier_id int, lead_time_days int, valid_from date, valid_to date, is_current boolean")
+    products = spark.createDataFrame([(100, 7, date(2026, 1, 1), None, True)],
+                                     "product_id int, supplier_id int, valid_from date, valid_to date, is_current boolean")
+    r = reorder_recommendations(demand, inventory, products, suppliers, dt=DT, z=1.65, review_days=7).first()
+    assert r.reorder_point == pytest.approx(46.6)

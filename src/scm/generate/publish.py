@@ -7,15 +7,15 @@ from scm.config import Profile
 from scm.generate.dims import (HOLIDAYS, epoch, gen_calendar, gen_products, gen_promotions, gen_stores,
                                gen_suppliers, gen_warehouses)
 from scm.generate.facts import gen_inventory, gen_pos_sales, gen_purchase_orders, gen_shipments, po_window
-from scm.io.readers import path_exists, resolve_path
-from scm.io.writers import jdbc_conn, write_jdbc
+from scm.io.readers import jdbc_options, path_exists, resolve_path
+from scm.io.writers import write_jdbc
 
 CALENDAR_DAYS = 400
 
 
-def execute_sql(spark: SparkSession, sql: str) -> None:
-    """Run a statement in Postgres through the JVM's JDBC driver (no extra Python dependency)."""
-    c = jdbc_conn()
+def execute_sql(spark: SparkSession, c: dict, sql: str) -> None:
+    """Run a statement in Postgres through the JVM's JDBC driver (no extra Python dependency).
+    c: a jdbc source entry (url, user, password)."""
     jvm = spark.sparkContext._jvm
     props = jvm.java.util.Properties()
     props.setProperty("user", c["user"])
@@ -27,13 +27,30 @@ def execute_sql(spark: SparkSession, sql: str) -> None:
         conn.close()
 
 
-def _delete_day_pos(spark: SparkSession, dt: date) -> None:
-    execute_sql(spark, f"""
+def _table_exists(spark: SparkSession, cfg: dict) -> bool:
+    q = {k: cfg[k] for k in ("url", "user", "password", "driver")}
+    q["query"] = f"select to_regclass('{cfg['table']}')::text as t"
+    return spark.read.format("jdbc").options(**jdbc_options(q)).load().first().t is not None
+
+
+def _append_changes(spark: SparkSession, df, cfg: dict) -> None:
+    """Append rows not already in the change log (key + updated_at): idempotent and keeps history."""
+    if not _table_exists(spark, cfg):
+        write_jdbc(df, cfg, mode="overwrite")
+        return
+    existing = spark.read.format("jdbc").options(**jdbc_options(
+        {**cfg, "query": f"select {cfg['key']}, updated_at from {cfg['table']}"})).load()
+    new = df.join(existing, [cfg["key"], "updated_at"], "left_anti")
+    write_jdbc(new, cfg, mode="append")
+
+
+def _delete_day_pos(spark: SparkSession, cfg: dict, dt: date) -> None:
+    execute_sql(spark, cfg, f"""
         DO $$ BEGIN
-          IF to_regclass('public.po_lines') IS NOT NULL THEN
+          IF to_regclass('po_lines') IS NOT NULL THEN
             DELETE FROM po_lines WHERE po_id IN (SELECT po_id FROM purchase_orders WHERE order_date = '{dt}');
           END IF;
-          IF to_regclass('public.purchase_orders') IS NOT NULL THEN
+          IF to_regclass('purchase_orders') IS NOT NULL THEN
             DELETE FROM purchase_orders WHERE order_date = '{dt}';
           END IF;
         END $$;""")
@@ -47,17 +64,17 @@ def publish_day(spark: SparkSession, p: Profile, seed: int, dt: date, sources: d
         counts[name] = df.count()
         return df
 
-    # Postgres: current-state reference tables (the "OLTP system"), overwritten daily.
-    write_jdbc(put("suppliers", gen_suppliers(spark, p, seed, dt)), "suppliers")
-    write_jdbc(put("products", gen_products(spark, p, seed, dt)), "products")
-    write_jdbc(put("stores", gen_stores(spark, p, seed)), "stores")
-    write_jdbc(put("warehouses", gen_warehouses(spark, p)), "warehouses")
+    # Postgres: suppliers/products are change logs (a row per change); stores/warehouses never change.
+    _append_changes(spark, put("suppliers", gen_suppliers(spark, p, seed, dt)), sources["suppliers"])
+    _append_changes(spark, put("products", gen_products(spark, p, seed, dt)), sources["products"])
+    write_jdbc(put("stores", gen_stores(spark, p, seed)), sources["stores"])
+    write_jdbc(put("warehouses", gen_warehouses(spark, p)), sources["warehouses"])
 
     # Postgres: the day's purchase orders, appended (delete-then-insert keeps reruns idempotent).
     po, lines = gen_purchase_orders(spark, p, seed, dt)
-    _delete_day_pos(spark, dt)
-    write_jdbc(put("purchase_orders", po), "purchase_orders", mode="append")
-    write_jdbc(put("po_lines", lines), "po_lines", mode="append")
+    _delete_day_pos(spark, sources["purchase_orders"], dt)
+    write_jdbc(put("purchase_orders", po), sources["purchase_orders"], mode="append")
+    write_jdbc(put("po_lines", lines), sources["po_lines"], mode="append")
 
     # S3: point-of-sale transactions (Parquet) and shipment events (JSON lines), one folder per day.
     is_holiday = (dt.month, dt.day) in HOLIDAYS

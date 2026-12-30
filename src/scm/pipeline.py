@@ -12,7 +12,7 @@ from scm.gold.reorder import reorder_recommendations
 from scm.gold.supplier import supplier_performance
 from scm.io.readers import SourceMissing, load_sources, path_exists, resolve_path
 from scm.io.writers import write_delta
-from scm.silver.conform import build_silver
+from scm.silver.conform import build_silver, require_partition
 
 LAYERS = ("bronze", "silver", "gold")
 HISTORY_DAYS = 34  # 28-day windows + a week of slack
@@ -32,6 +32,8 @@ def _silver(spark: SparkSession, lake: str, name: str) -> DataFrame:
 
 
 def build_gold(spark: SparkSession, dt: date, lake: str, th: dict) -> dict[str, int]:
+    for name in ("pos_sales", "inventory"):
+        require_partition(spark, lake, "silver", name, dt)
     lo = F.lit(dt - timedelta(days=HISTORY_DAYS))
     sales = _silver(spark, lake, "pos_sales").filter(F.col("dt").between(lo, F.lit(dt)))
     inventory = _silver(spark, lake, "inventory")

@@ -23,7 +23,7 @@ def test_rolling_avg_uses_calendar_days_not_rows(spark):
 def test_days_without_sales_are_present_with_zero_units(spark):
     d = daily_demand(sales_df(spark, [("2026-01-01", 7), ("2026-01-07", 7)]), stores_df(spark))
     r = d.filter("dt = '2026-01-04'").first()
-    assert r.units == 0 and r.avg_7d == pytest.approx(1.0)
+    assert r.units == 0 and r.avg_7d == pytest.approx(7 / 4)  # data starts 01-01: 4 days available
 
 
 def test_demand_aggregates_stores_to_warehouse(spark):
@@ -43,3 +43,15 @@ def test_std_28d_sample_over_calendar_days(spark):
     r = d.filter("dt = '2026-01-28'").first()
     expected = ((28 - 1) ** 2 + 27 * (0 - 1) ** 2) / 27
     assert r.avg_28d == pytest.approx(1.0) and r.std_28d == pytest.approx(expected ** 0.5)
+
+
+def test_avg_28d_during_warmup_uses_days_available(spark):
+    # 14 days of history at 10 units/day: the 28-day average is 10, not 140/28 = 5
+    rows = [(f"2026-01-{d:02d}", 10) for d in range(1, 15)]
+    r = daily_demand(sales_df(spark, rows), stores_df(spark)).filter("dt = '2026-01-14'").first()
+    assert r.avg_28d == pytest.approx(10.0) and r.avg_7d == pytest.approx(10.0) and r.std_28d == pytest.approx(0.0)
+
+
+def test_first_day_has_zero_std_not_error(spark):
+    r = daily_demand(sales_df(spark, [("2026-01-01", 5)]), stores_df(spark)).first()
+    assert r.avg_28d == pytest.approx(5.0) and r.std_28d == pytest.approx(0.0)

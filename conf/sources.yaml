@@ -8,8 +8,10 @@ _jdbc: &jdbc
   fetchsize: 10000
 
 # --- Postgres (reference + purchasing). Snapshotted into bronze each run. ---
-suppliers:  {<<: *jdbc, table: suppliers}
-products:   {<<: *jdbc, table: products}
+# suppliers/products are change logs (one row per change, stamped updated_at), like an audit/CDC table.
+# Bronze reads the snapshot as of the run date: latest row per key with updated_at <= dt.
+suppliers:  {<<: *jdbc, table: suppliers, as_of_column: updated_at, key: supplier_id}
+products:   {<<: *jdbc, table: products, as_of_column: updated_at, key: product_id}
 stores:     {<<: *jdbc, table: stores}
 warehouses: {<<: *jdbc, table: warehouses}
 # Large tables: partitioned reads. lower/upper bounds are fetched at read time (select min/max),

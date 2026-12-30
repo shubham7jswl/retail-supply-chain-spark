@@ -9,6 +9,14 @@ def _current(df: DataFrame) -> DataFrame:
     return df.filter("is_current") if "is_current" in df.columns else df
 
 
+def as_of(df: DataFrame, dt: date) -> DataFrame:
+    """SCD2 rows valid on dt (falls back to current rows for tables without validity columns)."""
+    if "valid_from" in df.columns:
+        return df.filter((F.col("valid_from") <= F.lit(dt)) &
+                         (F.col("valid_to").isNull() | (F.col("valid_to") >= F.lit(dt))))
+    return _current(df)
+
+
 def supplier_performance(pos: DataFrame, lines: DataFrame, shipments: DataFrame, products: DataFrame,
                          as_of: date, window_days: int = 30) -> DataFrame:
     """Columns: as_of, supplier_id, category, lead_time_p50, lead_time_p90, otif_pct, rank_in_category.

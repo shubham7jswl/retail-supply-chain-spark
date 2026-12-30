@@ -22,3 +22,9 @@ def test_lab_smoke(lake_ready, lab):
     if lab.stem.startswith("01_"):
         assert "SortMergeJoin" in r.stdout and "BroadcastHashJoin" in r.stdout
     assert "variant" in r.stdout  # comparison table printed
+    if lab.stem.startswith("02_"):  # review finding: AQE must actually detect the skew
+        assert any("AQE skew-join on" in line and "skew=true=yes" in line for line in r.stdout.splitlines())
+    if lab.stem.startswith("06_"):  # review finding: Z-order must let the lookup skip files
+        import re
+        m = re.search(r"files read by lookup: (\d+) -> (\d+)", r.stdout)
+        assert m and int(m.group(2)) < int(m.group(1)), r.stdout[-2000:]

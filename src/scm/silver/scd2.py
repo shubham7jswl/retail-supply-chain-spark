@@ -20,6 +20,11 @@ def scd2_merge(spark: SparkSession, updates: DataFrame, path: str, key: str, tra
         return
 
     target = DeltaTable.forPath(spark, path)
+    latest = target.toDF().agg(F.max("valid_from")).first()[0]
+    if latest is not None and effective_date < latest:
+        # History already goes past this date (a rerun of an older day): merging it again would close
+        # newer rows with valid_to < valid_from. The changes for this day are already recorded.
+        return
     current = target.toDF().filter("is_current").select(key, F.col("row_hash").alias("_cur_hash"))
     # Keys whose tracked values changed need two actions: close the old row (matched by merge key) and
     # insert the new version. The second copy gets a NULL merge key so it never matches and is inserted.

@@ -33,6 +33,14 @@ make test                    # unit tests (no Docker needed)
 make test-all                # + integration tests against MinIO/Postgres
 ```
 
+Integration tests never touch your data. They write to `s3a://raw/_it/`, `s3a://lake/_it/`, `data/_it/` and the
+Postgres schema `it`.
+
+To start over from empty storage: `docker compose down -v && make up`.
+
+```bash
+```
+
 The first Spark start downloads the Delta, hadoop-aws and Postgres JDBC jars into `~/.ivy2`.
 
 > MinIO no longer publishes free images to Docker Hub, so `docker-compose.yml` uses Chainguard's maintained
@@ -41,7 +49,7 @@ The first Spark start downloads the Delta, hadoop-aws and Postgres JDBC jars int
 ## Generate data and run the pipeline
 
 ```bash
-make seed PROFILE=tiny                       # 14 days from 2026-01-01 (~50 MB)
+make seed PROFILE=tiny                       # the profile's days (14) from 2026-01-01 (~50 MB); DAYS=n to override
 make backfill FROM=2026-01-01 TO=2026-01-14  # bronze → silver → gold for each day, oldest first
 
 make seed PROFILE=medium                     # 60 days, 2M sales/day (~5 GB). large = 90 days, 5M/day
@@ -59,6 +67,7 @@ The commands behind the Makefile: `uv run --env-file .env scm generate|run|backf
 
 ```bash
 make emit DATE=2026-01-15      # scm generate --emit-day: drops one new day into every source
+                               # (pass the same PROFILE you seeded with, e.g. PROFILE=medium)
 make run  DATE=2026-01-15      # only the 01-15 partitions are written; reruns give the same result
 ```
 
@@ -66,15 +75,18 @@ Things to watch:
 - **Late data.** About 10% of shipment events land 1–3 days after they happened. Silver re-reads the last
   3 landing days and MERGEs on `event_id`. Gold recomputes supplier performance for the last 3 days.
 - **Duplicates.** About 1% of shipment events are re-sent a minute later. `dedupe_latest` keeps the newest.
-- **History.** About 2% of suppliers change lead time each day, and about 2% of products change cost. Look
-  at `silver/suppliers` (`valid_from`, `valid_to`, `is_current`).
+- **History.** About 2% of suppliers change lead time each day, and about 2% of products change cost. In
+  Postgres, `suppliers` and `products` are change logs with one row per change, stamped `updated_at`, like an
+  audit or CDC table. Bronze reads the snapshot as of the run date. Silver builds SCD2 history from that
+  (`valid_from`, `valid_to`, `is_current`), and the reorder KPI uses the lead time that was valid on the date.
+  Rerunning an older date leaves the history alone.
 - **Bad rows** go to `bronze/_quarantine/<table>`, with `_failed_rules` saying why.
 
 ## Where each dataset comes from
 
 | Dataset | Source | What it teaches |
 |---|---|---|
-| suppliers, products, stores, warehouses | Postgres | JDBC reads, SCD2 |
+| suppliers, products, stores, warehouses | Postgres | JDBC reads, as-of snapshots from a change log (`DISTINCT ON`), SCD2 |
 | purchase_orders, po_lines | Postgres | partitioned JDBC reads (`partitionColumn`, bounds fetched at read time), filter pushed down as a subquery |
 | pos_sales | MinIO `s3a://raw/pos_sales/dt=…` Parquet | S3A, partition pruning, **skew**: top 1% of SKUs get ~32% of sales, 3 "mega" stores get 30%, holidays 3× |
 | shipments | MinIO `s3a://raw/shipments/dt=…` JSON | explicit schemas, dedupe, late data |
@@ -85,7 +97,7 @@ Things to watch:
 
 | Table | Grain | Meaning |
 |---|---|---|
-| `daily_demand` | dt × warehouse × product | units sold, 7/28-day rolling averages over **calendar days** (no-sale days count as 0), 28-day std, week-over-week change |
+| `daily_demand` | dt × warehouse × product | units sold, 7/28-day rolling averages over **calendar days** (no-sale days count as 0; in the first weeks of data, divided by the days available), 28-day std, week-over-week change |
 | `inventory_cover` | dt × warehouse × product | `days_of_cover = on_hand / avg_28d`. Status is `low` below 7 days, and `no_demand` (cover left blank) when there is no demand |
 | `stockout_events` | warehouse × product × run | consecutive days with zero stock and some demand (gaps-and-islands), with estimated lost units |
 | `supplier_performance` | as_of × supplier × category | lead time p50/p90, on-time-in-full % over the last 30 days of POs, rank within category |
@@ -117,3 +129,10 @@ PostgreSQL JDBC 42.7.4, Postgres 16.
 
 Spark 4 runs in ANSI mode, so dividing by zero raises an error. The KPIs guard every division.
 Delta 4.0 can't take `BETWEEN` inside `replaceWhere`; write `>= … and <= …` instead.
+
+## Known simplifications
+
+- Inventory levels are generated independently of demand. A PO's supplier is also picked independently of
+  the products on it. Cover, stockout and reorder outputs exercise the Spark logic, but they don't tell a
+  coherent business story.
+- `stockout_events` is rebuilt from the full history on every run (a learning shortcut).

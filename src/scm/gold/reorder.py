@@ -4,7 +4,7 @@ from datetime import date
 from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 
-from scm.gold.supplier import _current
+from scm.gold.supplier import as_of
 
 
 def reorder_recommendations(demand: DataFrame, inventory: DataFrame, products: DataFrame, suppliers: DataFrame,
@@ -17,8 +17,8 @@ def reorder_recommendations(demand: DataFrame, inventory: DataFrame, products: D
     Only rows below their reorder point are returned.
     """
     keys = ["dt", "warehouse_id", "product_id"]
-    lead = (_current(products).select("product_id", "supplier_id")
-            .join(_current(suppliers).select("supplier_id", "lead_time_days"), "supplier_id")
+    lead = (as_of(products, dt).select("product_id", "supplier_id")
+            .join(as_of(suppliers, dt).select("supplier_id", "lead_time_days"), "supplier_id")
             .select("product_id", "lead_time_days"))
     j = (inventory.filter(F.col("dt") == F.lit(dt)).select(*keys, "on_hand", "on_order")
          .join(demand.filter(F.col("dt") == F.lit(dt)).select(*keys, "avg_28d", "std_28d"), keys)
