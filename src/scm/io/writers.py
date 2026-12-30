@@ -13,6 +13,7 @@ def write_delta(df: DataFrame, path: str, partition_by: list[str] | None = None,
         w = w.partitionBy(*partition_by)
     if replace_where:
         # Only the matching partition is replaced: rerunning a date is idempotent.
+        # Delta 4.0 + Spark 4: BETWEEN in replaceWhere hits an INTERNAL_ERROR; use >= / <= instead.
         w = w.option("replaceWhere", replace_where)
     w.save(path)
 

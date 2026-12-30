@@ -11,9 +11,12 @@ from scm.quality import RULES, apply_expectations
 
 def ingest(spark: SparkSession, name: str, dt: date, sources: dict, lake: str = "s3a://lake") -> dict[str, int]:
     cfg = sources[name]
-    df = read_source(spark, name, dt, sources)
+    daily = cfg["type"] != "jdbc" and cfg.get("daily", True)
+    df = read_source(spark, name, dt if daily else None, sources)
+    if not daily:
+        df = df.withColumn("dt", F.lit(dt.isoformat()).cast("date"))
     if cfg["type"] == "jdbc":
-        df = df.withColumn("dt", F.lit(dt.isoformat()).cast("date")).withColumn("_file", F.lit(f"jdbc:{cfg['table']}"))
+        df = df.withColumn("_file", F.lit(f"jdbc:{cfg['table']}"))
     else:
         df = df.withColumn("_file", F.col("_metadata.file_path"))
     df = df.withColumn("_ingest_ts", F.current_timestamp()).withColumn("_source", F.lit(name))

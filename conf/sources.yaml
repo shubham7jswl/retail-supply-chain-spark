@@ -32,8 +32,8 @@ pos_sales: {type: s3, format: parquet, path: "s3a://raw/pos_sales", schema: pos_
 shipments: {type: s3, format: json, path: "s3a://raw/shipments", schema: shipments,
             options: {timestampFormat: "yyyy-MM-dd'T'HH:mm:ss[.SSS]"}}
 
-# --- Local files ---
+# --- Local files --- (daily: false = not split into dt= folders; bronze snapshots the whole set)
 inventory_snapshots: {type: local, format: csv, path: data/landing/inventory, schema: inventory_snapshots,
                       options: {dateFormat: yyyy-MM-dd}}
-calendar:   {type: local, format: csv, path: data/landing/reference/calendar, schema: calendar}
-promotions: {type: local, format: json, path: data/landing/reference/promotions, schema: promotions}
+calendar:   {type: local, format: csv, path: data/landing/reference/calendar, schema: calendar, daily: false}
+promotions: {type: local, format: json, path: data/landing/reference/promotions, schema: promotions, daily: false}
