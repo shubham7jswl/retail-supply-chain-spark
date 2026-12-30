@@ -1,0 +1,12 @@
+seed: 42
+start_date: 2026-01-01   # also the generator "epoch": slowly changing attributes start from here
+profiles:
+  #        products stores suppliers warehouses sales/day  POs/day days
+  tiny:   {n_products: 500,    n_stores: 20,   n_suppliers: 30,   n_warehouses: 3,  sales_per_day: 20000,   pos_per_day: 200,   days: 14}
+  medium: {n_products: 20000,  n_stores: 500,  n_suppliers: 400,  n_warehouses: 10, sales_per_day: 2000000, pos_per_day: 20000, days: 60}
+  large:  {n_products: 50000,  n_stores: 1000, n_suppliers: 1000, n_warehouses: 20, sales_per_day: 5000000, pos_per_day: 50000, days: 90}
+thresholds:
+  cover_days: 7       # inventory_cover: below this many days of cover = "low"
+  z: 1.65             # reorder: service level ~95%
+  review_days: 7      # reorder: periodic review interval
+  lookback_days: 3    # late shipments arrive up to this many days late
