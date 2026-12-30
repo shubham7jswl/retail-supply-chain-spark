@@ -1,0 +1,6 @@
+# One entry per dataset. type: s3 | local | jdbc. `schema` names a key in scm.schemas.SCHEMAS.
+_jdbc: &jdbc
+  url: jdbc:postgresql://${PG_HOST:-localhost}:${PG_PORT:-5432}/${PG_DB:-scm}
+  user: ${PG_USER:-scm}
+  password: ${PG_PASSWORD:-scm}
+  driver: org.postgresql.Driver
