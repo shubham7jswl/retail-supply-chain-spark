@@ -1,6 +1,39 @@
 # One entry per dataset. type: s3 | local | jdbc. `schema` names a key in scm.schemas.SCHEMAS.
 _jdbc: &jdbc
+  type: jdbc
   url: jdbc:postgresql://${PG_HOST:-localhost}:${PG_PORT:-5432}/${PG_DB:-scm}
   user: ${PG_USER:-scm}
   password: ${PG_PASSWORD:-scm}
   driver: org.postgresql.Driver
+  fetchsize: 10000
+
+# --- Postgres (reference + purchasing). Snapshotted into bronze each run. ---
+suppliers:  {<<: *jdbc, table: suppliers}
+products:   {<<: *jdbc, table: products}
+stores:     {<<: *jdbc, table: stores}
+warehouses: {<<: *jdbc, table: warehouses}
+# Large tables: partitioned reads. lower/upper bounds are fetched at read time (select min/max),
+# and only the day's orders are pulled (filter pushed into Postgres as a subquery).
+purchase_orders:
+  <<: *jdbc
+  table: purchase_orders
+  incremental_filter: "order_date = '{dt}'"
+  partition_column: po_id
+  num_partitions: 4
+po_lines:
+  <<: *jdbc
+  table: po_lines
+  incremental_filter: "po_id in (select po_id from purchase_orders where order_date = '{dt}')"
+  partition_column: po_line_id
+  num_partitions: 4
+
+# --- S3 (MinIO) ---
+pos_sales: {type: s3, format: parquet, path: "s3a://raw/pos_sales", schema: pos_sales}
+shipments: {type: s3, format: json, path: "s3a://raw/shipments", schema: shipments,
+            options: {timestampFormat: "yyyy-MM-dd'T'HH:mm:ss[.SSS]"}}
+
+# --- Local files ---
+inventory_snapshots: {type: local, format: csv, path: data/landing/inventory, schema: inventory_snapshots,
+                      options: {dateFormat: yyyy-MM-dd}}
+calendar:   {type: local, format: csv, path: data/landing/reference/calendar, schema: calendar}
+promotions: {type: local, format: json, path: data/landing/reference/promotions, schema: promotions}
